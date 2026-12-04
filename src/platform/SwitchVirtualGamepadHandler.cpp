@@ -282,6 +282,24 @@ Status SwitchVirtualGamepadHandler::UpdateInput(uint32_t timeout_us)
 
     Status read_rc = m_controller->ReadInput(&buttonData, &input_idx, timeout_us);
 
+    if (input_idx < CONTROLLER_MAX_INPUTS &&
+        m_controller->GetDevice()->GetVendor() == 0x20bc &&
+        m_controller->GetDevice()->GetProduct() == 0x5500)
+    {
+        SwitchVirtualGamepadHandlerData &debug_data = m_controllerData[input_idx];
+        const int32_t read_status = static_cast<int32_t>(read_rc);
+        if (!debug_data.m_has_logged_read_status || debug_data.m_last_logged_read_status != read_status)
+        {
+            debug_data.m_has_logged_read_status = true;
+            debug_data.m_last_logged_read_status = read_status;
+            syscon::logger::LogInfo(
+                "SwitchVirtualGamepadHandler[20bc-5500] ReadInput status changed: %s (%d), connected=%d, reattach=%d, idx=%d",
+                ToString(read_rc), read_status,
+                m_controller->IsControllerConnected(input_idx),
+                debug_data.m_reattach_controller, input_idx);
+        }
+    }
+
     if (input_idx >= CONTROLLER_MAX_INPUTS)
     {
         /*
