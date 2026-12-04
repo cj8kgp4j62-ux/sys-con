@@ -36,7 +36,7 @@ namespace controllerlib
     {
         const bool is_betop_5500 = m_device->GetVendor() == 0x20bc && m_device->GetProduct() == 0x5500;
         if (is_betop_5500)
-            m_logger->Log(LogLevel::Info, "BETOP DIAG2 ACTIVE: entering Initialize for 20bc:5500");
+            m_logger->Log(LogLevel::Info, "BETOP DIAG2 ACTIVE: build marker 2026-12-05; entering Initialize for 20bc:5500");
 
         Status result = BaseController::Initialize();
         if (result != Status::Success)
