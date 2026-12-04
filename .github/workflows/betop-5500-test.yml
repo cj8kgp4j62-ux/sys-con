@@ -1,0 +1,39 @@
+name: Betop 20BC-5500 Test Build
+
+on:
+  push:
+    branches: [betop-20bc-5500-test]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Mark workspace as a safe git directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install libnx
+        working-directory: external/libnx/nx
+        run: |
+          make -j"$(nproc)" lib/libnx.a
+          cp default_icon.jpg switch_rules switch.ld switch.specs "$DEVKITPRO/libnx/"
+          cp -r include lib "$DEVKITPRO/libnx/"
+          cp -r external/bsd/include "$DEVKITPRO/libnx/"
+
+      - name: Build sys-con
+        run: make all -j"$(nproc)"
+
+      - name: Upload test build
+        uses: actions/upload-artifact@v5
+        with:
+          name: sys-con-betop-20bc-5500-${{ github.sha }}
+          path: out/
+          if-no-files-found: error
