@@ -34,9 +34,20 @@ namespace controllerlib
 
     Status GenericHIDController::Initialize()
     {
+        const bool is_betop_5500 = m_device->GetVendor() == 0x20bc && m_device->GetProduct() == 0x5500;
+        if (is_betop_5500)
+            m_logger->Log(LogLevel::Info, "BETOP DIAG2 ACTIVE: entering Initialize for 20bc:5500");
+
         Status result = BaseController::Initialize();
         if (result != Status::Success)
             return result;
+
+        if (is_betop_5500)
+        {
+            auto *iface = m_interfaces[0]->GetDescriptor();
+            m_logger->Log(LogLevel::Info, "BETOP DIAG2: interfaces=%u first_interface=%u class=%u subclass=%u protocol=%u",
+                (unsigned)m_interfaces.size(), iface->bInterfaceNumber, iface->bInterfaceClass, iface->bInterfaceSubClass, iface->bInterfaceProtocol);
+        }
 
         uint8_t buffer[CONTROLLER_HID_REPORT_BUFFER_SIZE];
         uint16_t size = sizeof(buffer);
@@ -54,6 +65,11 @@ namespace controllerlib
 
         m_logger->Log(LogLevel::Trace, "GenericHIDController[%04x-%04x] Got descriptor for interface %d", m_device->GetVendor(), m_device->GetProduct(), m_interfaces[0]->GetDescriptor()->bInterfaceNumber);
         m_logger->LogBuffer(LogLevel::Trace, buffer, size);
+        if (is_betop_5500)
+        {
+            m_logger->Log(LogLevel::Info, "BETOP DIAG2: HID report descriptor length=%u bytes", size);
+            m_logger->LogBuffer(LogLevel::Info, buffer, size);
+        }
 
         m_logger->Log(LogLevel::Debug, "GenericHIDController[%04x-%04x] Parsing descriptor ...", m_device->GetVendor(), m_device->GetProduct());
         std::shared_ptr<HIDReportDescriptor> descriptor = std::make_shared<HIDReportDescriptor>(buffer, size);
@@ -61,6 +77,8 @@ namespace controllerlib
         m_logger->Log(LogLevel::Debug, "GenericHIDController[%04x-%04x] Looking for joystick/gamepad profile ...", m_device->GetVendor(), m_device->GetProduct());
         m_joystick = std::make_shared<HIDJoystick>(descriptor);
         m_joystick_count = m_joystick->get_count();
+        if (is_betop_5500)
+            m_logger->Log(LogLevel::Info, "BETOP DIAG2: parsed joystick_count=%u", (unsigned)m_joystick_count);
 
         if (m_joystick_count == 0)
         {
