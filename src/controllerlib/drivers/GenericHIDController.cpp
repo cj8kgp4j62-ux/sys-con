@@ -2,6 +2,7 @@
 #include "HIDReportDescriptor.h"
 #include "HIDJoystick.h"
 #include <string.h>
+#include <vector>
 
 #define USB_DT_REPORT              0x22
 #define USB_REQUEST_GET_DESCRIPTOR 0x06
