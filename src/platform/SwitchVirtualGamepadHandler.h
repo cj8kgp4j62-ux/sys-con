@@ -1,5 +1,6 @@
 #pragma once
 #include <switch.h>
+#include <chrono>
 #include "IController.h"
 #include "SwitchPadState.h"
 #include "SwitchDeviceHandler.h"
@@ -14,6 +15,8 @@ public:
     bool m_is_connected = false;
     // What the next attach creates: the configured type, or a Joy-Con picked by the re-attach chord.
     controllerlib::ControllerType m_attach_type = controllerlib::ControllerType_Pro;
+    // Betop 20BC:5500 only: throttle recovery attempts if Horizon drops its virtual Npad.
+    std::chrono::steady_clock::time_point m_next_auto_reattach{};
 };
 
 // Base class for SwitchHDLHandler (hiddbg) and SwitchMITMHandler (mitm).

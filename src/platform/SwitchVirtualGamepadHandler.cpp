@@ -319,13 +319,59 @@ Status SwitchVirtualGamepadHandler::UpdateInput(uint32_t timeout_us)
     if (m_controllerData[input_idx].m_is_connected == false)
         return read_rc; // No need to update the controller state if it's not connected
 
+    SwitchVirtualGamepadHandlerData &data = m_controllerData[input_idx];
+    const bool is_betop_20bc_5500 =
+        m_controller->GetDevice()->GetVendor() == 0x20bc &&
+        m_controller->GetDevice()->GetProduct() == 0x5500;
+
+    auto schedule_betop_reattach = [&]()
+    {
+        if (!is_betop_20bc_5500 || data.m_reattach_controller ||
+            std::chrono::steady_clock::now() < data.m_next_auto_reattach)
+            return;
+
+        data.m_attach_type = m_controller->GetConfig().controllerType;
+        data.m_reattach_controller = true;
+        syscon::logger::LogInfo(
+            "SwitchVirtualGamepadHandler[20bc-5500] Scheduling automatic re-attach on idx: %d",
+            input_idx);
+    };
+
+    auto perform_reattach = [&]()
+    {
+        if (!data.m_reattach_controller)
+            return;
+
+        syscon::logger::LogInfo(
+            "SwitchVirtualGamepadHandler[%04x-%04x] Re-attaching controller on idx: %d as type %d !",
+            m_controller->GetDevice()->GetVendor(), m_controller->GetDevice()->GetProduct(),
+            input_idx, data.m_attach_type);
+
+        const Result attach_rc = AttachController(input_idx);
+        data.m_reattach_controller = false;
+
+        if (is_betop_20bc_5500)
+            data.m_next_auto_reattach = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+
+        if (R_FAILED(attach_rc))
+            syscon::logger::LogWarning(
+                "SwitchVirtualGamepadHandler[20bc-5500] Automatic re-attach failed on idx: %d - Error: 0x%08X",
+                input_idx, attach_rc);
+    };
+
     /*
-        A pad at rest sends nothing, and the console can take it away in that silence - the
-        grip/order screen does. Asking on the idle path too is what lets the MITM give the slot
-        back at once rather than on the next button press; both handlers answer from memory.
+        A pad at rest sends nothing, and the console can take it away in that silence.
+        For this receiver, recover on the idle path too; otherwise it would wait forever
+        for another button report before attempting to recreate the virtual Npad.
     */
     if (read_rc == Status::Timeout)
-        IsControllerAttached(input_idx);
+    {
+        if (!IsControllerAttached(input_idx))
+            schedule_betop_reattach();
+
+        perform_reattach();
+        return read_rc;
+    }
 
     if (read_rc != Status::Success)
         return read_rc;
@@ -349,20 +395,19 @@ Status SwitchVirtualGamepadHandler::UpdateInput(uint32_t timeout_us)
         The type is settled on the first report with the chord held, so the direction has to be
         held before L+R or ZL+ZR is pressed.
     */
-    SwitchVirtualGamepadHandlerData &data = m_controllerData[input_idx];
-    if (!IsControllerAttached(input_idx) && !data.m_reattach_controller && HoldsReattachChord(state))
+    if (!IsControllerAttached(input_idx))
     {
-        data.m_attach_type = m_controller->GetConfig().controllerType;
-        ChordJoyCon(state, &data.m_attach_type);
-        data.m_reattach_controller = true;
+        if (is_betop_20bc_5500)
+            schedule_betop_reattach();
+        else if (!data.m_reattach_controller && HoldsReattachChord(state))
+        {
+            data.m_attach_type = m_controller->GetConfig().controllerType;
+            ChordJoyCon(state, &data.m_attach_type);
+            data.m_reattach_controller = true;
+        }
     }
 
-    if (m_controllerData[input_idx].m_reattach_controller)
-    {
-        syscon::logger::LogInfo("SwitchVirtualGamepadHandler[%04x-%04x] Re-attaching controller on idx: %d as type %d !", m_controller->GetDevice()->GetVendor(), m_controller->GetDevice()->GetProduct(), input_idx, m_controllerData[input_idx].m_attach_type);
-        AttachController(input_idx);
-        m_controllerData[input_idx].m_reattach_controller = false;
-    }
+    perform_reattach();
 
     // We get the button inputs from the input packet and update the state of our controller
     syscon::logger::LogDebug("SwitchVirtualGamepadHandler[%04x-%04x] Updating controller state on idx: %d !", m_controller->GetDevice()->GetVendor(), m_controller->GetDevice()->GetProduct(), input_idx);
