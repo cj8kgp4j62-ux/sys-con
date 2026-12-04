@@ -17,6 +17,9 @@ public:
     controllerlib::ControllerType m_attach_type = controllerlib::ControllerType_Pro;
     // Betop 20BC:5500 only: throttle recovery attempts if Horizon drops its virtual Npad.
     std::chrono::steady_clock::time_point m_next_auto_reattach{};
+    // Log Betop input status only when it changes, avoiding per-poll log spam.
+    int32_t m_last_logged_read_status = 0;
+    bool m_has_logged_read_status = false;
 };
 
 // Base class for SwitchHDLHandler (hiddbg) and SwitchMITMHandler (mitm).
