@@ -67,18 +67,66 @@ namespace controllerlib
             return Status::HidIsNotJoystick;
         }
 
-        // Wake up ShenZhen ShanWan / Betop BTP2185 V2 BFM (20bc:5500) per Linux hid-betopff.c
+        // Betop BTP2185 V2 BFM (20bc:5500): Linux hid-betopff initializes the
+        // first output report with zeroed fields. Do not guess its report ID/length:
+        // derive both from this interface's HID descriptor before issuing SET_REPORT.
         if (m_device->GetVendor() == 0x20bc && m_device->GetProduct() == 0x5500)
         {
-            uint8_t betop_init[4] = {0x00, 0x00, 0x00, 0x00};
-            Status betop_res = m_interfaces[0]->ControlTransferOutput(
-                (uint8_t)IUSBEndpoint::USB_ENDPOINT_OUT | 0x20 | (uint8_t)USB_RECIPIENT_INTERFACE,
-                USB_REQUEST_SET_REPORT,
-                0x0200,
-                m_interfaces[0]->GetDescriptor()->bInterfaceNumber,
-                betop_init,
-                sizeof(betop_init));
-            m_logger->Log(LogLevel::Info, "GenericHIDController[%04x-%04x] Sent Betop BFM wake-up report (status=%d)", m_device->GetVendor(), m_device->GetProduct(), (int)betop_res);
+            bool report_sent = false;
+            const auto reports = descriptor->get_reports();
+
+            for (const auto &hid_report : reports)
+            {
+                for (const auto &output_block : hid_report.outputs)
+                {
+                    uint8_t report_id = 0;
+                    uint32_t payload_bits = 0;
+                    uint16_t field_count = 0;
+
+                    for (const auto &field : output_block.data)
+                    {
+                        if (field.type == HIDIOType::ReportId)
+                        {
+                            report_id = (uint8_t)field.id;
+                            continue;
+                        }
+
+                        if (field.size == 0)
+                            continue;
+
+                        payload_bits += field.size;
+                        field_count++;
+                    }
+
+                    // Linux hid-betopff requires at least four output fields.
+                    if (field_count < 4 || payload_bits == 0)
+                        continue;
+
+                    const uint16_t payload_size = (uint16_t)((payload_bits + 7) / 8);
+                    std::vector<uint8_t> betop_init(payload_size, 0);
+                    Status betop_res = m_interfaces[0]->ControlTransferOutput(
+                        (uint8_t)IUSBEndpoint::USB_ENDPOINT_OUT | 0x20 | (uint8_t)USB_RECIPIENT_INTERFACE,
+                        USB_REQUEST_SET_REPORT,
+                        (uint16_t)(0x0200 | report_id),
+                        m_interfaces[0]->GetDescriptor()->bInterfaceNumber,
+                        betop_init.data(),
+                        payload_size);
+
+                    m_logger->Log(LogLevel::Info,
+                        "GenericHIDController[%04x-%04x] Betop output init: report_id=%u payload=%u bytes status=%d",
+                        m_device->GetVendor(), m_device->GetProduct(), report_id, payload_size, (int)betop_res);
+                    report_sent = true;
+                    break;
+                }
+
+                if (report_sent)
+                    break;
+            }
+
+            if (!report_sent)
+                m_logger->Log(LogLevel::Warning,
+                    "GenericHIDController[%04x-%04x] Betop init skipped: no output report with >=4 fields",
+                    m_device->GetVendor(), m_device->GetProduct());
         }
 
         m_logger->Log(LogLevel::Info, "GenericHIDController[%04x-%04x] USB joystick successfully opened (%d inputs detected) !", m_device->GetVendor(), m_device->GetProduct(), GetInputCount());
