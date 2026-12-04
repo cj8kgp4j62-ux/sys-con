@@ -1,4 +1,5 @@
 #include "SwitchMITMHandler.h"
+#include "SwitchHDLHandler.h"
 #include "SwitchLogger.h"
 #include <algorithm>
 #include <mutex>
@@ -110,8 +111,53 @@ bool SwitchMITMHandler::IsControllerAttached(uint16_t input_idx)
         return true;
 
     const uint8_t player_idx = m_controllerList[input_idx]->GetPlayerIndex();
-    if (hidGetNpadStyleSet(static_cast<HidNpadIdType>(player_idx)) != 0)
+    const u32 npad_style = hidGetNpadStyleSet(static_cast<HidNpadIdType>(player_idx));
+    if (npad_style != 0)
         return true;
+
+    // Betop diagnostic: distinguish a lost Npad slot from an actually detached HDLS
+    // virtual device. The assignment entry's undocumented fields are logged raw only.
+    if (m_controller->GetDevice()->GetVendor() == 0x20bc &&
+        m_controller->GetDevice()->GetProduct() == 0x5500)
+    {
+        HiddbgHdlsSessionId &session_id = SwitchHDLHandler::GetHdlsSessionId();
+        bool hdls_attached = false;
+        const Result attached_rc = hiddbgIsHdlsVirtualDeviceAttached(
+            session_id, m_hdlsHandle[input_idx], &hdls_attached);
+
+        HiddbgHdlsNpadAssignment assignment{};
+        const Result assignment_rc = hiddbgDumpHdlsNpadAssignmentState(session_id, &assignment);
+        int matching_entry = -1;
+        if (R_SUCCEEDED(assignment_rc))
+        {
+            const int entry_count = std::min(assignment.total_entries, 16);
+            for (int i = 0; i < entry_count; ++i)
+            {
+                if (assignment.entries[i].handle.handle == m_hdlsHandle[input_idx].handle)
+                {
+                    matching_entry = i;
+                    break;
+                }
+            }
+        }
+
+        syscon::logger::LogInfo(
+            "Betop HDLS snapshot: input=%d handle=%llx player=%u npad_style=%08x "
+            "is_attached_rc=%08x attached=%d assignment_rc=%08x entries=%d match=%d",
+            input_idx,
+            static_cast<unsigned long long>(m_hdlsHandle[input_idx].handle),
+            player_idx + 1, npad_style, attached_rc, hdls_attached,
+            assignment_rc, assignment.total_entries, matching_entry);
+
+        if (matching_entry >= 0)
+        {
+            const HiddbgHdlsNpadAssignmentEntry &entry = assignment.entries[matching_entry];
+            syscon::logger::LogInfo(
+                "Betop HDLS assignment raw: entry=%d x8=%08x xc=%08x x10=%llx x18=%02x",
+                matching_entry, entry.unk_x8, entry.unk_xc,
+                static_cast<unsigned long long>(entry.unk_x10), entry.unk_x18);
+        }
+    }
 
     syscon::logger::LogInfo("SwitchMITMHandler[%04x-%04x] The console dropped the device on input: %d, releasing player %d", m_controller->GetDevice()->GetVendor(), m_controller->GetDevice()->GetProduct(), input_idx, player_idx + 1);
 
