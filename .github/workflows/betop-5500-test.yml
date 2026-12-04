@@ -2,7 +2,7 @@ name: Betop 20BC-5500 Test Build
 
 on:
   push:
-    branches: [betop-20bc-5500-test]
+    branches: [betop-20bc-5500-test, betop-20bc-5500-diag2]
   workflow_dispatch:
 
 jobs:
