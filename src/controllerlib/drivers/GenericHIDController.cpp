@@ -6,7 +6,6 @@
 
 #define USB_DT_REPORT              0x22
 #define USB_REQUEST_GET_DESCRIPTOR 0x06
-#define USB_REQUEST_GET_REPORT     0x01
 #define USB_REQUEST_SET_REPORT     0x09
 #define USB_REQUEST_SET_IDLE       0x0A
 
@@ -69,70 +68,9 @@ namespace controllerlib
             return Status::HidIsNotJoystick;
         }
 
-        // The Linux USB trace for the 20bc:5500 receiver shows an initial class
-        // GET_REPORT (Input, report 0) of the 9-byte gamepad state before the
-        // Betop output-report initialization. Mirror that handshake here. Some
-        // receiver revisions expose more than one HID interface; only request the
-        // first gamepad input block on the interface currently being initialized.
-        if (m_device->GetVendor() == 0x20bc && m_device->GetProduct() == 0x5500)
-        {
-            bool input_report_requested = false;
-            const auto reports = descriptor->get_reports();
-
-            for (const auto &hid_report : reports)
-            {
-                if (hid_report.report_type != HIDIOReportType::Joystick &&
-                    hid_report.report_type != HIDIOReportType::GamePad)
-                    continue;
-
-                for (const auto &input_block : hid_report.inputs)
-                {
-                    uint8_t report_id = 0;
-                    uint32_t report_bits = 0;
-
-                    for (const auto &field : input_block.data)
-                    {
-                        if (field.type == HIDIOType::ReportId)
-                            report_id = (uint8_t)field.id;
-                        if (field.size > 0)
-                            report_bits += field.size;
-                    }
-
-                    const uint32_t report_bytes = (report_bits + 7) / 8;
-                    if (report_bytes == 0 || report_bytes > sizeof(buffer))
-                        continue;
-
-                    std::vector<uint8_t> initial_input(report_bytes, 0);
-                    uint16_t received = static_cast<uint16_t>(report_bytes);
-                    const Status get_report_status = m_interfaces[0]->ControlTransferInput(
-                        (uint8_t)IUSBEndpoint::USB_ENDPOINT_IN | 0x20 | (uint8_t)USB_RECIPIENT_INTERFACE,
-                        USB_REQUEST_GET_REPORT,
-                        (uint16_t)(0x0100 | report_id),
-                        m_interfaces[0]->GetDescriptor()->bInterfaceNumber,
-                        initial_input.data(),
-                        &received);
-
-                    m_logger->Log(LogLevel::Info,
-                        "GenericHIDController[%04x-%04x] Betop GET_REPORT init: report_id=%u requested=%u received=%u status=%d",
-                        m_device->GetVendor(), m_device->GetProduct(), report_id,
-                        (unsigned)report_bytes, received, (int)get_report_status);
-                    input_report_requested = true;
-                    break;
-                }
-
-                if (input_report_requested)
-                    break;
-            }
-
-            if (!input_report_requested)
-                m_logger->Log(LogLevel::Warning,
-                    "GenericHIDController[%04x-%04x] Betop GET_REPORT init skipped: no usable gamepad input report",
-                    m_device->GetVendor(), m_device->GetProduct());
-        }
-
-        // Betop BTP2185 V2 BFM (20bc:5500): Linux hid-betopff initializes the
-        // first output report with zeroed fields. Do not guess its report ID/length:
-        // derive both from this interface's HID descriptor before issuing SET_REPORT.
+        // Linux hid-betopff uses the output report for rumble initialization on
+        // this VID/PID family. Derive its report ID and payload size from the
+        // descriptor; do not issue an unsupported input GET_REPORT request.
         if (m_device->GetVendor() == 0x20bc && m_device->GetProduct() == 0x5500)
         {
             bool report_sent = false;
