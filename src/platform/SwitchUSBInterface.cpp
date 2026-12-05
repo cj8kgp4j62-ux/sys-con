@@ -100,7 +100,11 @@ Status SwitchUSBInterface::ControlTransferInput(u8 bmRequestType, u8 bmRequest, 
 
     if (R_FAILED(rc))
     {
-        ::syscon::logger::LogError("SwitchUSBInterface[%04x-%04x] ControlTransferInput: Failed to read data !", m_interface.device_desc.idVendor, m_interface.device_desc.idProduct);
+        ::syscon::logger::LogError(
+            "SwitchUSBInterface[%04x-%04x] ControlTransferInput failed: rc=0x%08X module=0x%X desc=0x%X requestType=0x%02X request=0x%02X value=0x%04X index=0x%04X requested=%u transferred=%u",
+            m_interface.device_desc.idVendor, m_interface.device_desc.idProduct,
+            rc, R_MODULE(rc), R_DESCRIPTION(rc), bmRequestType, bmRequest,
+            wValue, wIndex, *wLength, transferredSize);
         return Status::UnknownError;
     }
 
