@@ -51,6 +51,11 @@ Status SwitchUSBEndpoint::Open(int maxPacketSize)
 
 Status SwitchUSBEndpoint::PostRead()
 {
+    // usbHsEpPostBufferAsync does not perform cache maintenance for its DMA buffer.
+    // Match libnx's synchronous IN-transfer path: discard stale/dirty cache lines
+    // before handing the page-aligned buffer to usb:hs.
+    armDCacheFlush(m_readBuffer->buffer, m_readSize);
+
     Result rc;
     {
         SwitchUSBLock usbLock;
@@ -139,6 +144,11 @@ Status SwitchUSBEndpoint::Read(uint8_t *outBuffer, size_t *bufferSizeInOut, u64 
         return Status::Timeout;
 
     eventClear(usbHsEpGetXferEvent(&m_epSession));
+
+    // The USB host controller has now finished writing the IN buffer. Invalidate
+    // the CPU cache before reading it, otherwise later reports can appear stale
+    // after the first packet populated the cache line.
+    armDCacheFlush(m_readBuffer->buffer, m_readSize);
 
     tmpXcferId = m_xferIdRead;
     m_xferIdRead = 0;
