@@ -244,6 +244,37 @@ namespace controllerlib
 
         auto read_start = std::chrono::high_resolution_clock::now();
         Status result = ReadNextBuffer(input_bytes, &size, input_idx, timeout_us);
+
+        const bool is_betop_20bc_5500 =
+            m_device->GetVendor() == 0x20bc && m_device->GetProduct() == 0x5500;
+        if (is_betop_20bc_5500)
+        {
+            const int32_t read_status = static_cast<int32_t>(result);
+            if (!m_betop_has_read_status || m_betop_last_read_status != read_status)
+            {
+                m_betop_has_read_status = true;
+                m_betop_last_read_status = read_status;
+                m_logger->Log(LogLevel::Info,
+                    "Betop USB read status: status=%d endpoint=%u bytes=%u timeout_us=%u",
+                    read_status, *input_idx, (unsigned)size, timeout_us);
+            }
+
+            if (result == Status::Success)
+            {
+                ++m_betop_reports_since_log;
+                const auto now = std::chrono::steady_clock::now();
+                if (m_betop_last_report_log.time_since_epoch().count() == 0 ||
+                    now - m_betop_last_report_log >= std::chrono::seconds(1))
+                {
+                    m_logger->Log(LogLevel::Info,
+                        "Betop USB report flow: endpoint=%u bytes=%u reports_since_last=%u",
+                        *input_idx, (unsigned)size, m_betop_reports_since_log);
+                    m_betop_reports_since_log = 0;
+                    m_betop_last_report_log = now;
+                }
+            }
+        }
+
         if (result != Status::Success)
             return result;
 
