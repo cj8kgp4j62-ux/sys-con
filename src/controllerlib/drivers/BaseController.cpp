@@ -243,7 +243,9 @@ namespace controllerlib
         size_t size = std::min(sizeof(input_bytes), GetMaxInputBufferSize());
 
         auto read_start = std::chrono::high_resolution_clock::now();
-        Status result = ReadNextBuffer(input_bytes, &size, input_idx, timeout_us);
+        // Keep the endpoint result local: ReadNextBuffer may leave it untouched on failure.
+        uint16_t read_endpoint_idx = UINT16_MAX;
+        Status result = ReadNextBuffer(input_bytes, &size, &read_endpoint_idx, timeout_us);
 
         const bool is_betop_20bc_5500 =
             m_device->GetVendor() == 0x20bc && m_device->GetProduct() == 0x5500;
@@ -256,7 +258,7 @@ namespace controllerlib
                 m_betop_last_read_status = read_status;
                 m_logger->Log(LogLevel::Info,
                     "Betop USB read status: status=%d endpoint=%u bytes=%u timeout_us=%u",
-                    read_status, *input_idx, (unsigned)size, timeout_us);
+                    read_status, read_endpoint_idx, (unsigned)size, timeout_us);
             }
 
             if (result == Status::Success)
@@ -268,7 +270,7 @@ namespace controllerlib
                 {
                     m_logger->Log(LogLevel::Info,
                         "Betop USB report flow: endpoint=%u bytes=%u reports_since_last=%u",
-                        *input_idx, (unsigned)size, m_betop_reports_since_log);
+                        read_endpoint_idx, (unsigned)size, m_betop_reports_since_log);
                     m_betop_reports_since_log = 0;
                     m_betop_last_report_log = now;
                 }
@@ -278,6 +280,7 @@ namespace controllerlib
         if (result != Status::Success)
             return result;
 
+        *input_idx = read_endpoint_idx;
         auto parse_start = std::chrono::high_resolution_clock::now();
         result = ParseData(input_bytes, size, &rawData, input_idx);
         if (result != Status::Success)
