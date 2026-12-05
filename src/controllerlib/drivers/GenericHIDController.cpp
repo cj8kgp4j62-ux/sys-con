@@ -203,6 +203,19 @@ namespace controllerlib
 
     Status GenericHIDController::ParseData(uint8_t *buffer, size_t size, RawInputData *rawData, uint16_t *input_idx)
     {
+        // Capture the actual receiver payload before HID parsing. Limit the dump per
+        // controller instance so a held button cannot flood the SD-card log.
+        if (m_device->GetVendor() == 0x20bc && m_device->GetProduct() == 0x5500 &&
+            m_betop_raw_log_count < 64)
+        {
+            const uint8_t interface_number = m_interfaces[0]->GetDescriptor()->bInterfaceNumber;
+            m_logger->Log(LogLevel::Info,
+                "Betop raw input: interface=%u report=%u size=%u",
+                interface_number, (unsigned)m_betop_raw_log_count, (unsigned)size);
+            m_logger->LogBuffer(LogLevel::Info, buffer, size);
+            ++m_betop_raw_log_count;
+        }
+
         HIDJoystickData joystick_data;
 
         // A report of another collection on the same interface (consumer keys, vendor data) is
