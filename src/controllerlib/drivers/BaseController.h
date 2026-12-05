@@ -2,6 +2,7 @@
 
 #include "IController.h"
 #include <vector>
+#include <chrono>
 
 namespace controllerlib
 {
@@ -21,6 +22,12 @@ namespace controllerlib
         std::vector<IUSBEndpoint *> m_outPipe;
         std::vector<IUSBInterface *> m_interfaces;
         uint8_t m_current_controller_idx = 0;
+
+        // Betop 20BC:5500 input-path diagnostics, throttled to one summary per second.
+        std::chrono::steady_clock::time_point m_betop_last_report_log{};
+        uint32_t m_betop_reports_since_log = 0;
+        int32_t m_betop_last_read_status = 0;
+        bool m_betop_has_read_status = false;
 
         virtual Status ReadNextBuffer(uint8_t *buffer, size_t *size, uint16_t *input_idx, uint32_t timeout_us);
         // Read the freshest report from a single endpoint, draining any already-queued reports (keep-latest).
