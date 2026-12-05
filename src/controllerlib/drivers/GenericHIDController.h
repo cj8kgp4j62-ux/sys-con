@@ -15,6 +15,7 @@ namespace controllerlib
     private:
         std::shared_ptr<HIDJoystick> m_joystick;
         uint8_t m_joystick_count = 0;
+        uint16_t m_betop_raw_log_count = 0;
 
     public:
         GenericHIDController(std::unique_ptr<IUSBDevice> &&device, const ControllerConfig &config, std::unique_ptr<ILogger> &&logger);
