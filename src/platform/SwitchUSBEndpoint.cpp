@@ -22,11 +22,10 @@ Status SwitchUSBEndpoint::Open(int maxPacketSize)
 {
     maxPacketSize = maxPacketSize != 0 ? maxPacketSize : m_descriptor->wMaxPacketSize;
 
-    // usbHsEpPostBufferAsync requires a page-sized transfer buffer. IN reads use the
-    // full PageAligned buffer; OUT writes keep their configured/descriptor transfer size.
-    const u32 maxTransferSize = GetDirection() == USB_ENDPOINT_IN
-        ? sizeof(m_readBuffer->buffer)
-        : static_cast<u32>(maxPacketSize);
+    // maxXferSize is the endpoint's maximum packet/transfer size, not the
+    // DMA buffer allocation size. Keep it equal to the configured packet size
+    // (normally wMaxPacketSize); the IN DMA buffer itself remains page-aligned.
+    const u32 maxTransferSize = static_cast<u32>(maxPacketSize);
 
     ::syscon::logger::LogDebug("SwitchUSBEndpoint[0x%02X] Opening (Max transfer size: %u)...", m_descriptor->bEndpointAddress, maxTransferSize);
 
