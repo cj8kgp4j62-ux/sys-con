@@ -185,7 +185,25 @@ Status SwitchUSBEndpoint::Read(uint8_t *outBuffer, size_t *bufferSizeInOut, u64 
 
     if (R_FAILED(report.res))
     {
-        ::syscon::logger::LogError("SwitchUSBEndpoint[0x%02X] Read transfer failed: 0x%08X", m_descriptor->bEndpointAddress, report.res);
+        ::syscon::logger::LogError(
+            "SwitchUSBEndpoint[0x%02X] Read transfer failed: 0x%08X (Module: 0x%X, Desc: 0x%X); attempting to re-arm IN transfer",
+            m_descriptor->bEndpointAddress, report.res, R_MODULE(report.res), R_DESCRIPTION(report.res));
+
+        /*
+         * usb:hs can complete an asynchronous interrupt-IN request with a failed
+         * transfer report while the interface session is still usable. Do not
+         * immediately propagate that single failed packet as a dead controller:
+         * the virtual pad layer treats ReadFailed as a disconnect and destroys
+         * the controller. Re-arm once; if the host rejects the new request, let
+         * the caller handle it as a real endpoint failure.
+         */
+        Status retryStatus = PostRead();
+        if (retryStatus == Status::Success)
+            return Status::NoDataAvailable;
+
+        ::syscon::logger::LogError(
+            "SwitchUSBEndpoint[0x%02X] Could not re-arm IN transfer after failed report",
+            m_descriptor->bEndpointAddress);
         return Status::ReadFailed;
     }
 
