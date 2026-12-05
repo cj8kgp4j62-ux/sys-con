@@ -22,12 +22,18 @@ Status SwitchUSBEndpoint::Open(int maxPacketSize)
 {
     maxPacketSize = maxPacketSize != 0 ? maxPacketSize : m_descriptor->wMaxPacketSize;
 
-    ::syscon::logger::LogDebug("SwitchUSBEndpoint[0x%02X] Opening (Pkt size: %d)...", m_descriptor->bEndpointAddress, maxPacketSize);
+    // usbHsEpPostBufferAsync requires a page-sized transfer buffer. IN reads use the
+    // full PageAligned buffer; OUT writes keep their configured/descriptor transfer size.
+    const u32 maxTransferSize = GetDirection() == USB_ENDPOINT_IN
+        ? sizeof(m_readBuffer->buffer)
+        : static_cast<u32>(maxPacketSize);
+
+    ::syscon::logger::LogDebug("SwitchUSBEndpoint[0x%02X] Opening (Max transfer size: %u)...", m_descriptor->bEndpointAddress, maxTransferSize);
 
     Result rc;
     {
         SwitchUSBLock usbLock;
-        rc = usbHsIfOpenUsbEp(m_ifSession, &m_epSession, 1, maxPacketSize, m_descriptor);
+        rc = usbHsIfOpenUsbEp(m_ifSession, &m_epSession, 1, maxTransferSize, m_descriptor);
     }
 
     if (R_FAILED(rc))
@@ -41,7 +47,7 @@ Status SwitchUSBEndpoint::Open(int maxPacketSize)
     if (GetDirection() == USB_ENDPOINT_OUT)
         return Status::Success;
 
-    m_readSize = std::min<u32>(maxPacketSize, sizeof(m_readBuffer->buffer));
+    m_readSize = sizeof(m_readBuffer->buffer);
 
     /* usb:hs must already hold a transfer on an interrupt IN endpoint when the device first
        talks on it, otherwise its first report (an Xbox 360 LED ack, the GC adapter's first
