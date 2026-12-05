@@ -12,6 +12,7 @@ private:
     usb_endpoint_descriptor *m_descriptor;
     u32 m_xferIdRead = 0;
     u32 m_readSize = 0;
+    u8 m_consecutiveReadErrors = 0;
     // IN endpoints only: a posted read stays in flight outside the USB lock.
     std::unique_ptr<PageAligned<0x1000>> m_readBuffer;
 
