@@ -157,6 +157,21 @@ bool SwitchMITMHandler::IsControllerAttached(uint16_t input_idx)
                 matching_entry, entry.unk_x8, entry.unk_xc,
                 static_cast<unsigned long long>(entry.unk_x10), entry.unk_x18);
         }
+
+        /*
+            A zero Npad style can be a transient loss of the public player-slot view.
+            Do not destroy a Betop virtual device if HDLS itself still reports it attached
+            and the assignment table still contains its handle. Releasing it here makes
+            the next input report race a full detach/recreate cycle.
+        */
+        if (R_SUCCEEDED(attached_rc) && hdls_attached &&
+            R_SUCCEEDED(assignment_rc) && matching_entry >= 0)
+        {
+            syscon::logger::LogWarning(
+                "Betop Npad style is temporarily zero, but HDLS handle %llx remains assigned; keeping it",
+                static_cast<unsigned long long>(m_hdlsHandle[input_idx].handle));
+            return true;
+        }
     }
 
     syscon::logger::LogInfo("SwitchMITMHandler[%04x-%04x] The console dropped the device on input: %d, releasing player %d", m_controller->GetDevice()->GetVendor(), m_controller->GetDevice()->GetProduct(), input_idx, player_idx + 1);
